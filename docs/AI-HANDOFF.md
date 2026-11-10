@@ -174,3 +174,26 @@ dengan password gate + HTTPS (mkcert) + PWA.
 - Verifikasi: tsc bersih, full suite 3553 + 1 fail lama (pi-ai ESM),
   rebuild + LAN 200, screenshot 390px (empty state kita, composer +
   paperclip muat, settings Practice 4 section berurutan).
+
+## Test hygiene: stop suites littering real data/ (2026-11-05)
+- Sidebar penuh 286 sesi fixture + 208 job yatim ("Fixture mixed queue",
+  "steer: *", "Toggle bridge test", "getApiKey pin", "Scratch mixed queue")
+  ternyata ulah `npm test` sendiri: 6 suite menulis ke `data/` asli karena
+  mengimpor app SEBELUM env seam diset (config mengikat LH_DATA_DIR saat
+  module load), plus cleanup after() yang tak mencakup semua id.
+- Dibersihkan dengan skrip berguard (cocok judul fixture + <100KB, lindungi
+  chat_mw26txrm "Belajar bahasa C", abort bila ada anomali): 286 chat +
+  208 job terhapus, backup di /tmp/lh-cleanup-backup. positions.json hanya
+  tersenggol mtime-nya (isi layout utuh) — tidak dihapus.
+- Perbaikan: 6 file (subscription/chatgpt-background, tool-toggles-bridge,
+  api-key-hook, jobs, chat-flow) dimigrasi ke pola temp-dir
+  (mkdtemp + LH_DATA_DIR/LH_AUTH_FILE + after rmdir, dynamic import
+  setelah seam) mengikuti prompt-overrides.test.ts. jobs/chat-flow:
+  after() unlink lama diganti rmdir (fence in-memory dipertahankan).
+- Temuan debugging: screenshot canvas GL headless tak deterministik
+  (buffer clear + GPU process mati), dan `data-attachment-composer`
+  anchor. Penyebab bocor flaky terakhir: server recovery (pump/wake)
+  menghidupkan ulang job yatim — hilang permanen karena yatimnya sudah
+  dihapus dan suite kini hermetik.
+- Verifikasi: full suite 3554 + 1 fail lama; diff data/ sebelum vs
+  sesudah = NOL file baru; boot + polling server LAN tak membuat file.

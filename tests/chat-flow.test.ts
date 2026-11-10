@@ -15,6 +15,7 @@
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 import {
@@ -25,22 +26,31 @@ import {
 	fauxToolCall,
 	type FauxResponseStep,
 } from "@earendil-works/pi-ai";
-import { createTeacherAgent } from "../src/agent/teacher-agent.ts";
-import { createTeacherTools } from "../src/agent/tools.ts";
-import { handleChatInput, handleChatRequest } from "../src/server/chat-handler.ts";
-import { effectiveSettings } from "../src/server/stores.ts";
-import { isTurnRunning } from "../src/server/turn-liveness.ts";
-import { deliverJobResult, registerLiveAgent, setTurnRunner, steerLiveChat, unregisterLiveAgent } from "../src/server/jobs.ts";
-import { SessionModel } from "../components/session-core.ts";
-import { buildSubagentSteer } from "../src/core/contracts.ts";
-import { abortTurn, runningTurn, settledTurnResponse } from "../src/server/turn-runs.ts";
-import { chatStore } from "../src/store/chats.ts";
-import { jobStore } from "../src/store/jobs.ts";
-import { buildAnswer, dismissedAnswer, normalizeOptions, resolveCorrect, type QuestionData } from "../src/core/question-core.ts";
-import { danglingQuestionOf, endsInDismissal, needsContinuation, newAnswerResult, newUserMessage } from "../src/core/native-messages.ts";
-import { projectView } from "../src/core/view.ts";
 import type { PiEngine } from "../src/agent/models.ts";
 import type { LhMessage } from "../src/core/native-messages.ts";
+import type { QuestionData } from "../src/core/question-core.ts";
+// App modules load ONLY after the temp-dir seam below: config binds
+// LH_DATA_DIR at module load, so any static app import would lock the
+// REAL data dir and leak fixture sessions/jobs into it.
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), "lh-chat-flow-"));
+process.env.LH_DATA_DIR = path.join(directory, "data");
+process.env.LH_AUTH_FILE = path.join(directory, "auth.json");
+fs.writeFileSync(process.env.LH_AUTH_FILE, "{}");
+after(() => { fs.rmSync(directory, { recursive: true, force: true }); });
+const { createTeacherAgent } = await import("../src/agent/teacher-agent.ts");
+const { createTeacherTools } = await import("../src/agent/tools.ts");
+const { handleChatInput, handleChatRequest } = await import("../src/server/chat-handler.ts");
+const { effectiveSettings } = await import("../src/server/stores.ts");
+const { isTurnRunning } = await import("../src/server/turn-liveness.ts");
+const { deliverJobResult, registerLiveAgent, setTurnRunner, steerLiveChat, unregisterLiveAgent } = await import("../src/server/jobs.ts");
+const { SessionModel } = await import("../components/session-core.ts");
+const { buildSubagentSteer } = await import("../src/core/contracts.ts");
+const { abortTurn, runningTurn, settledTurnResponse } = await import("../src/server/turn-runs.ts");
+const { chatStore } = await import("../src/store/chats.ts");
+const { jobStore } = await import("../src/store/jobs.ts");
+const { buildAnswer, dismissedAnswer, normalizeOptions, resolveCorrect } = await import("../src/core/question-core.ts");
+const { danglingQuestionOf, endsInDismissal, needsContinuation, newAnswerResult, newUserMessage } = await import("../src/core/native-messages.ts");
+const { projectView } = await import("../src/core/view.ts");
 
 // Route-level pin (the chat-birth-stamp pattern): the dismiss route's
 // handler, driven directly. Env is the runner's (the same the static
@@ -49,7 +59,6 @@ const dismissRoute = await import("../app/api/chats/[id]/dismiss/route.ts");
 const steerRoute = await import("../app/api/chats/[id]/steer/route.ts");
 const streamRoute = await import("../app/api/chats/[id]/stream/route.ts");
 const recordRoute = await import("../app/api/chats/[id]/route.ts");
-import { PATHS } from "../config.ts";
 
 // The key-presence turn gate (provider-key interlude, 2026-09-25): scripted
 // turns pin openrouter per chat — the gate reads env-first truth, so the
@@ -265,9 +274,12 @@ function createConfiguredChat(title: string) {
 
 const createdChats: string[] = [];
 after(() => {
+	// Belt and suspenders next to the temp-dir rmdir above: the tracked
+	// chats live under the seam dir (LH_DATA_DIR is still set here).
+	const dir = path.join(process.env.LH_DATA_DIR as string, "chats");
 	for (const id of createdChats) {
 		try {
-			fs.unlinkSync(path.join(PATHS.chats, `${id}.json`));
+			fs.unlinkSync(path.join(dir, `${id}.json`));
 		} catch {
 			/* already gone */
 		}

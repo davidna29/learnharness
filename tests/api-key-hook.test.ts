@@ -21,13 +21,25 @@
  */
 
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
-import { createProberAgent, createTeacherAgent, type TeachingAgent } from "../src/agent/teacher-agent.ts";
-import type { ProberToolContext } from "../src/agent/tools.ts";
-import { jobStore } from "../src/store/jobs.ts";
-import { chatStore } from "../src/store/chats.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, describe, it } from "node:test";
 import { createFauxCore } from "@earendil-works/pi-ai";
+import type { ProberToolContext } from "../src/agent/tools.ts";
 import type { PiEngine } from "../src/agent/models.ts";
+import type { TeachingAgent } from "../src/agent/teacher-agent.ts";
+// App modules load ONLY after the temp-dir seam below: config binds
+// LH_DATA_DIR at module load, so any static app import would lock the
+// REAL data dir and leak fixture sessions/jobs into it.
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), "lh-api-key-hook-"));
+process.env.LH_DATA_DIR = path.join(directory, "data");
+process.env.LH_AUTH_FILE = path.join(directory, "auth.json");
+fs.writeFileSync(process.env.LH_AUTH_FILE, "{}");
+after(() => { fs.rmSync(directory, { recursive: true, force: true }); });
+const { createProberAgent, createTeacherAgent } = await import("../src/agent/teacher-agent.ts");
+const { jobStore } = await import("../src/store/jobs.ts");
+const { chatStore } = await import("../src/store/chats.ts");
 
 /** A scripted pi engine — the agent builds need an injected engine since
  * BYOK removed the factory pins (owner, 2026-09-22). */
