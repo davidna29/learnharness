@@ -22,9 +22,21 @@
    session lit up when the quiz's ←/→ were pressed). Surfaces carry their
    own hover/active/selected affordances; the dock's keyboard walk uses
    its own ring utilities, unaffected by an outline reset. */
-*:focus,
-*:focus-visible {
-	outline: none;
+/* Focus (audit round, 2026-11-04): pointer focus stays quiet, but a
+   keyboard focus-visible ring is mandatory — the app previously removed
+   every outline and relied on hover/selected tone alone. The base ring is
+   deliberately thin and Ash; components with their own `outline-none` +
+   ring utilities keep those (utilities win over the base layer). */
+@layer base {
+	*:focus,
+	*:focus-visible {
+		outline: none;
+	}
+
+	:where(button, a, input, textarea, select, [contenteditable="true"]):focus-visible {
+		outline: 1px solid var(--ring);
+		outline-offset: 1px;
+	}
 }
 
 /* Palette (owner's hexes): main #141414, raised #1C1C1C, edges #434343.
@@ -65,6 +77,20 @@
 	--lh-prose-leading: 1.5;
 	/* Markdown heading weight (appearance settings; 900 = the Black cut). */
 	--lh-heading-weight: 900;
+}
+
+/* Phone safe areas (mobile/LAN round, 2026-11-04): the PWA uses
+   viewport-fit=cover, so the notch/home-indicator bands need their own
+   padding. Desktop values are zero. */
+.lh-safe-top {
+	padding-top: env(safe-area-inset-top);
+}
+.lh-safe-top-bar {
+	height: calc(3.75rem + env(safe-area-inset-top));
+	padding-top: env(safe-area-inset-top);
+}
+.lh-safe-dock {
+	padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
 }
 
 /* The app is always dark (<html class="dark">); mirror the same values so
@@ -175,8 +201,13 @@
 	--color-ring: var(--ring);
 }
 
-* {
-	border-color: var(--color-border);
+/* Base default only: the layer lets component utilities (border-primary,
+   border-green-500, focus-within:border-primary/50) win again. The old
+   unlayered rule silently overrode every state border in the app. */
+@layer base {
+	* {
+		border-color: var(--color-border);
+	}
 }
 
 body {
@@ -601,4 +632,52 @@ body {
 	background-color: var(--accent);
 	outline: 1px solid var(--border);
 	border-radius: 0.25rem;
+}
+
+/* Graph surfaces render statements as Markdown (0.6.1 ruling, 2026-11-12):
+   the node detail card and expanded Chains statements share the prose
+   system, scaled to their measure. Proposition-name chips and source/folder
+   labels stay PLAIN text — they are identity labels, not prose. Inline code
+   matches the surrounding size and colour so a statement reads as ONE block
+   instead of a pasted document. */
+.lh-prose.lh-graph-prose {
+	font-size: 0.75rem;
+	line-height: 1.625;
+}
+.lh-graph-prose > * + * {
+	margin-top: 0.5rem;
+}
+.lh-graph-prose :where(h1, h2, h3, h4, h5, h6) {
+	font-size: 0.875rem;
+}
+.lh-graph-prose :where(ul, ol) {
+	padding-left: 1rem;
+}
+.lh-graph-prose [data-streamdown="inline-code"] {
+	font-size: inherit;
+	color: inherit;
+	border: 0;
+	padding: 0 0.15em;
+	background: color-mix(in oklab, var(--background) 86%, black);
+	border-radius: 0.25rem;
+}
+.lh-graph-prose [data-streamdown="table"] {
+	font-size: inherit;
+	width: auto;
+	max-width: 100%;
+	table-layout: auto;
+}
+.lh-graph-prose [data-streamdown="code-block"],
+.lh-graph-prose [data-streamdown="code-block-body"] pre,
+.lh-graph-prose pre code {
+	font-size: 0.6875rem;
+}
+/* Table wrap inside GRAPH surfaces only (owner ruling, 2026-11-12). The
+   session table keeps its hug-content + horizontal scroller (2026-10-07);
+   a graph card or a Chains row is a narrow measure where scrolling inside
+   a card is worse than wrapping. Scoped to .lh-graph-prose so the chat
+   ruling is untouched. */
+.lh-graph-prose [data-streamdown="table"] :where(th, td) {
+	white-space: normal;
+	overflow-wrap: anywhere;
 }

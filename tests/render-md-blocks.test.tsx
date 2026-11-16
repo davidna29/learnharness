@@ -285,3 +285,27 @@ describe("ThinkingBlock — the document band + ⌘T sync (owner rounds, 2026-10
 		setAllUserThinkingOpen(true);
 	});
 });
+
+describe("md-blocks — remote images are never loaded", () => {
+	// A model-authored image is untrusted input: loading one beacons the
+	// reader's IP and can probe their device. Streamdown's rehype-harden
+	// allows absolute http(s) images with its defaults, so md-blocks owns the
+	// boundary. Native attachments, SVG figures and session snapshots render
+	// through their own components (data:/blob: and /api/chats/.../images),
+	// never through Markdown, so they are unaffected.
+	it("refuses absolute http(s) sources: no img, no preload, a blocked marker", () => {
+		for (const src of ["https://tracker.example/p.gif?x=1", "http://192.168.1.1/a.png"]) {
+			const html = render(`before ![diagram](${src}) after`);
+			assert.ok(!/<img/i.test(html), `${src}: no img element`);
+			assert.ok(!html.includes('rel="preload"'), `${src}: no preload hint`);
+			assert.ok(!html.includes(`src="${src}"`), `${src}: not referenced as a source`);
+			assert.ok(html.includes("Image blocked: diagram"), "the blocked marker is shown");
+		}
+	});
+
+	it("data: images stay blocked by the harness default", () => {
+		const html = render("![dot](data:image/gif;base64,R0lGODlhAQABAAAAACw=)");
+		assert.ok(!/<img/i.test(html), "no data: img is created");
+		assert.ok(html.includes("Image blocked"));
+	});
+});
