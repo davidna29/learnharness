@@ -229,6 +229,21 @@ describe("ChainTableBody — chain rows (chips + connectors)", () => {
 		assert.ok(html.includes("pl-12"), "chains aligned with the folder icon");
 		assert.ok(html.includes("h-5 w-3.5"), "the expander shares the checkbox's 14px width");
 	});
+
+	it("statement prose renders Markdown while the name chip stays plain (0.6.1 ruling)", () => {
+		const nodes = NODES.map((n) => (n.id === "a"
+			? { ...n, statement: "Nilai **tetap** dan `int x`." } as GraphNode
+			: n));
+		const html = render({
+			nodes,
+			expandedClusters: new Set(["chat1"]),
+			expandedChains: new Set(["c1"]),
+		});
+		assert.match(html, /<strong[^>]*>tetap<\/strong>/, "statement emphasis renders");
+		assert.match(html, /data-streamdown="inline-code"/, "statement inline code renders");
+		assert.ok(html.includes("lh-graph-prose"), "the compact graph scale is used");
+		assert.ok(!html.includes("<strong>Premise one</strong>"), "the name chip is never Markdown");
+	});
 });
 
 describe("ChainTableBody — the sortable table headers", () => {

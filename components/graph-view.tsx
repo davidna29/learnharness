@@ -75,6 +75,7 @@ import { useActivity } from "@/components/activity-dock";
 import { useServerEvent, useServerResync } from "@/components/server-events";
 import { MenuShell } from "@/components/menu-shell.tsx";
 import { DeleteNodeDialog } from "@/components/delete-node-dialog.tsx";
+import { GraphMarkdown } from "@/components/graph-markdown";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { Hint } from "@/components/ui/hint";
 import {
@@ -1503,25 +1504,33 @@ export function GraphView({
 	// Position the detail card: below the clicked node, flipped above near
 	// the bottom edge, clamped horizontally. Imperative (ref + layout effect,
 	// before paint) because the flip needs the card's measured height.
+	// A ResizeObserver re-places it when rendered Markdown/LaTeX/code changes
+	// the card's height after the first paint (0.6.1 behavior).
 	useLayoutEffect(() => {
 		const card = cardRef.current;
 		const container = containerRef.current;
 		if (!selected || !card || !container) return;
-		const width = card.offsetWidth;
-		const height = card.offsetHeight;
-		const margin = 8;
-		const gap = 12;
-		const left = Math.min(
-			Math.max(selected.anchor.x - width / 2, margin),
-			Math.max(container.clientWidth - width - margin, margin),
-		);
-		let top = selected.anchor.y + gap;
-		if (top + height > container.clientHeight - margin) {
-			top = Math.max(selected.anchor.y - gap - height, margin);
-		}
-		card.style.left = `${left}px`;
-		card.style.top = `${top}px`;
-		card.style.visibility = "visible";
+		const place = () => {
+			const width = card.offsetWidth;
+			const height = card.offsetHeight;
+			const margin = 8;
+			const gap = 12;
+			const left = Math.min(
+				Math.max(selected.anchor.x - width / 2, margin),
+				Math.max(container.clientWidth - width - margin, margin),
+			);
+			let top = selected.anchor.y + gap;
+			if (top + height > container.clientHeight - margin) {
+				top = Math.max(selected.anchor.y - gap - height, margin);
+			}
+			card.style.left = `${left}px`;
+			card.style.top = `${top}px`;
+			card.style.visibility = "visible";
+		};
+		place();
+		const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+		observer?.observe(card);
+		return () => observer?.disconnect();
 	}, [selected]);
 
 	return (
@@ -1697,7 +1706,9 @@ export function GraphView({
 							<XIcon className="size-4" />
 						</button>
 					</div>
-					<div className="mt-1 text-xs leading-relaxed text-muted-foreground">{selected.node.statement}</div>
+					<div className="mt-1 text-xs leading-relaxed text-muted-foreground">
+						<GraphMarkdown text={selected.node.statement} />
+					</div>
 					{selected.sourceIds.length > 0 ? (
 						<div className="mt-3 flex flex-col gap-1">
 							<div className="text-xs text-muted-foreground">Sessions</div>

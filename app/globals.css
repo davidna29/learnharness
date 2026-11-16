@@ -633,3 +633,51 @@ body {
 	outline: 1px solid var(--border);
 	border-radius: 0.25rem;
 }
+
+/* Graph surfaces render statements as Markdown (0.6.1 ruling, 2026-11-12):
+   the node detail card and expanded Chains statements share the prose
+   system, scaled to their measure. Proposition-name chips and source/folder
+   labels stay PLAIN text — they are identity labels, not prose. Inline code
+   matches the surrounding size and colour so a statement reads as ONE block
+   instead of a pasted document. */
+.lh-prose.lh-graph-prose {
+	font-size: 0.75rem;
+	line-height: 1.625;
+}
+.lh-graph-prose > * + * {
+	margin-top: 0.5rem;
+}
+.lh-graph-prose :where(h1, h2, h3, h4, h5, h6) {
+	font-size: 0.875rem;
+}
+.lh-graph-prose :where(ul, ol) {
+	padding-left: 1rem;
+}
+.lh-graph-prose [data-streamdown="inline-code"] {
+	font-size: inherit;
+	color: inherit;
+	border: 0;
+	padding: 0 0.15em;
+	background: color-mix(in oklab, var(--background) 86%, black);
+	border-radius: 0.25rem;
+}
+.lh-graph-prose [data-streamdown="table"] {
+	font-size: inherit;
+	width: auto;
+	max-width: 100%;
+	table-layout: auto;
+}
+.lh-graph-prose [data-streamdown="code-block"],
+.lh-graph-prose [data-streamdown="code-block-body"] pre,
+.lh-graph-prose pre code {
+	font-size: 0.6875rem;
+}
+/* Table wrap inside GRAPH surfaces only (owner ruling, 2026-11-12). The
+   session table keeps its hug-content + horizontal scroller (2026-10-07);
+   a graph card or a Chains row is a narrow measure where scrolling inside
+   a card is worse than wrapping. Scoped to .lh-graph-prose so the chat
+   ruling is untouched. */
+.lh-graph-prose [data-streamdown="table"] :where(th, td) {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}

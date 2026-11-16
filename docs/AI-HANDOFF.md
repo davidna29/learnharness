@@ -218,3 +218,18 @@ dengan password gate + HTTPS (mkcert) + PWA.
 - Belum diambil dari upstream: LH_ALLOWED_HOSTS/same-origin (LAN kita sudah
   lebih ketat: TLS + password), dan perbaikan typing-delay/compaction
   (file target belum teridentifikasi — jangan ditebak).
+
+## Tier 2 (v0.6.1) — statement Markdown di graf & chains (2026-11-12)
+- Komponen baru `components/graph-markdown.tsx`: `MessageResponse` +
+  `lh-graph-prose` (skala 12px, inline-code mewarisi ukuran/warna, spacing
+  paragraf rapat). Dipakai di kartu detail node dan baris statement Chains.
+  Chip NAMA proposisi + label source/folder TETAP teks polos (aturan
+  upstream, dan dijaga pin test: nol `<strong>` di baris chain).
+- Kartu detail sekarang di-reposisi lewat ResizeObserver saat tinggi
+  konten berubah (Markdown/LaTeX/kode).
+- Table wrap #570: DIPUTUSKAN hanya di permukaan graf (kartu/chains) —
+  tabel chat tetap hug-content + scroller sesuai ruling owner 2026-10-07.
+  Pin CSS memastikan aturan chat tidak ikut berubah.
+- Verifikasi UI nyata (sandbox 390px): 1 `<strong>`, 2 inline-code, 1 KaTeX
+  di statement rows; nol `<strong>` di chip; scrollW 390; nol console error.
+- Full suite 3579 + 1 fail lama; data/ steril; LAN build baru 200.

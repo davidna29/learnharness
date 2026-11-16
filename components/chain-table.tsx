@@ -76,6 +76,7 @@ import { useServerEvent, useServerResync } from "./server-events";
 import { TopBar } from "@/components/top-bar";
 import { DeleteSourceDialog } from "@/components/delete-source-dialog";
 import { LatexGlyph } from "@/components/latex-glyph";
+import { GraphMarkdown } from "@/components/graph-markdown";
 
 /** The sortable columns (owner ruling: all three — consistency). */
 export type ChainSortCol = "name" | "props" | "created";
@@ -560,9 +561,12 @@ export function ChainTableBody({
 																testid={`prop-checkbox-${id}`}
 																label={`Select node ${node.name}`}
 															/> : <span aria-hidden="true" className="size-3.5 shrink-0" />}
-															<span className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
-																{node.statement}
-															</span>
+															{/* Statement prose renders Markdown/LaTeX/code (0.6.1
+															    ruling); the NAME above stays a plain chip and
+															    source/folder labels stay plain text. */}
+															<div className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
+																<GraphMarkdown text={node.statement} />
+															</div>
 															<span className="w-14 shrink-0" />
 															<span className="w-20 shrink-0" />
 														</div>
