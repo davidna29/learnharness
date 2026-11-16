@@ -463,10 +463,34 @@ export function MarkdownStrong(props: ComponentProps<"strong"> & ExtraProps) {
 	);
 }
 
+/** Rendered Markdown never loads remote images (security round,
+ *  2026-11-12 — upstream shipped the same boundary in 0.6.0). Streamdown's
+ *  rehype-harden allows absolute http(s) images with its defaults, which
+ *  would let a model-authored `![](http://…)` beacon the reader's IP or probe
+ *  their device, and would emit a <link rel=preload> too. Native image
+ *  attachments, SVG figures and session snapshots do NOT pass through here —
+ *  they use their own components and the /api/chats/.../images path. */
+export function MarkdownImage(props: ComponentProps<"img"> & ExtraProps) {
+	const { src, alt, className, node, ...rest } = props;
+	if (typeof src === "string" && /^(?:https?:)?\/\//i.test(src)) {
+		return (
+			<span
+				data-testid="md-image-blocked"
+				className="inline-block rounded bg-gray-200 px-3 py-1 text-sm text-gray-600 dark:bg-gray-700 dark:text-gray-400"
+			>
+				{`Image blocked: ${alt || "remote image"}`}
+			</span>
+		);
+	}
+	// eslint-disable-next-line @next/next/no-img-element -- data:/blob: sources only; no optimizer path applies.
+	return <img src={src} alt={alt} className={className} {...rest} />;
+}
+
 export const mdComponents = {
 	code: MarkdownCode,
 	table: MarkdownTable,
 	span: MathDisplay,
 	strong: MarkdownStrong,
 	blockquote: MarkdownBlockquote,
+	img: MarkdownImage,
 };

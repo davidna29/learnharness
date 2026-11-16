@@ -110,6 +110,16 @@ test("escaped fenced code blocks recover as real blocks without decoding literal
 		"```csharp\nclass Box { public int X; }\n\nvar b1 = new Box { X = 1 };\nvar b2 = b1;\nb2.X = 5;\nb2 = new Box { X = 7 };\nb2.X = 8;\n\nConsole.WriteLine(b1.X);\n```");
 	assert.equal(repairMathForDisplay('The escape `\\n` is literal.'), 'The escape `\\n` is literal.');
 });
+test("an unfinished escaped fence is shielded from layout recovery (upstream 0.6.1 behavior)", () => {
+	// A fence that never closes must not be half-decoded: the generic layout
+	// decoder may repair the surrounding prose, but the fence section stays
+	// opaque exactly as authored. Guessing a close would invent structure.
+	const source = 'Here:\\n\\n```c\\nint x = 1;\\nprintf("%d", x);';
+	const once = repairMathForDisplay(source);
+	assert.equal(once, 'Here:\n\n```c\\nint x = 1;\\nprintf("%d", x);');
+	assert.equal(repairMathForDisplay(once), once, "converges");
+});
+
 test("a whole JSON-encoded tool string decodes quotes and C/LaTeX backslashes once", () => {
 	const original = 'Perhatikan program C berikut:\n```c\nint y = 5.9;\nprintf("%d\\n", y);\n```\nApa output program tersebut?';
 	const raw = JSON.stringify(original).slice(1, -1);

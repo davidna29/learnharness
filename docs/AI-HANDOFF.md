@@ -197,3 +197,24 @@ dengan password gate + HTTPS (mkcert) + PWA.
   dihapus dan suite kini hermetik.
 - Verifikasi: full suite 3554 + 1 fail lama; diff data/ sebelum vs
   sesudah = NOL file baru; boot + polling server LAN tak membuat file.
+
+## Tier 1 (v0.6.x) — keamanan fetch + fence hybrid (2026-11-12)
+- SSRF: `src/agent/tools/url-guard.ts` (baru) dipakai `web.ts` (web_fetch,
+  fallback Jina) dan `pdf-read.ts` (web_fetch_pdf). Menolak non-http(s),
+  localhost/.local, loopback/private/link-local/CGNAT/ULA/multicast/reserved
+  (v4+v6, termasuk IPv4-mapped), dan MEMVALIDASI ULANG setiap hop redirect
+  (fetch manual, maks 5). Limitasi didokumentasikan: TOCTOU DNS rebinding
+  belum ditutup (butuh dispatcher pinning).
+- Gambar Markdown: `rehype-harden` bawaan Streamdown MELOLOSKAN gambar
+  http(s) absolut (terbukti: `<img>` + `<link rel=preload>`). `MarkdownImage`
+  di md-blocks kini memblokirnya + marker "Image blocked: alt"; `data:`
+  sudah diblokir harden. Figure/snapshot tidak lewat Markdown → aman.
+- Fence recovery hybrid: scanner virtual-line + validator CommonMark dari
+  upstream 0.6.1 (`escapedFenceRanges`, `nativeLiteralRanges`, `literalRanges`,
+  `decodeEscapedFenceStrict`) DITAMBAH fallback kita yang toleran tanda kutip
+  (`decodeEscapedFenceLoose`) dan whole-string JSON layer kita. Fence tak
+  lengkap kini shielded (pin baru di content-recovery.test.ts).
+- Verifikasi: full suite 3572 + 1 fail lama; data/ steril; lint 0 error.
+- Belum diambil dari upstream: LH_ALLOWED_HOSTS/same-origin (LAN kita sudah
+  lebih ketat: TLS + password), dan perbaikan typing-delay/compaction
+  (file target belum teridentifikasi — jangan ditebak).

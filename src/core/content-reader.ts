@@ -6,7 +6,8 @@ import { mathFromMarkdown } from "mdast-util-math";
 import { math } from "micromark-extension-math";
 
 export type ContentSpan =
-	| { kind: "prose" | "code"; raw: string }
+	| { kind: "prose"; raw: string }
+	| { kind: "code"; raw: string; escapedFence?: true }
 	| { kind: "math"; raw: string; open: string; body: string; close: string; display: boolean };
 const blankLine = /^\r?\n[ \t]*\r?\n/;
 const escaped = (text: string, i: number) => {
@@ -15,20 +16,89 @@ const escaped = (text: string, i: number) => {
 };
 const runLength = (text: string, i: number, char: string) => { let n = 0; while (text[i + n] === char) n++; return n; };
 type MarkdownNode = { type: string; position?: { start: { offset?: number }; end: { offset?: number } }; children?: MarkdownNode[] };
+type LiteralRange = { start: number; end: number; escapedFence?: true };
+
+/** Read VIRTUAL lines (an encoded fence's `\n` separators) without decoding
+ *  their contents. Only odd final slashes denote layout; even runs before an
+ *  `n` remain literal source. Fence pairs found this way are marked so the
+ *  display-only decoder owns exactly that section and layout recovery leaves
+ *  it alone. Ported from upstream 0.6.1 (PR #401 lineage): a rejected or
+ *  unfinished profile stays OPAQUE to the generic decoder too, because a
+ *  physical opener may still have an encoded body. */
+function escapedFenceRanges(text: string, nativeIn: LiteralRange[]): { fences: LiteralRange[]; native: LiteralRange[] } {
+	let native = nativeIn;
+	if (!text.includes("\\n") || !/`{3,}|~{3,}/.test(text)) return { fences: [], native };
+	const lines: Array<{ start: number; end: number }> = [];
+	let start = 0;
+	for (const match of text.matchAll(/\r\n?|\n|(\\+)(r\\n|n)?/g)) {
+		if (match[1] && (!match[2] || match[1].length % 2 === 0)) continue;
+		const boundary = match.index! + (match[1] ? match[1].length - 1 : 0);
+		lines.push({ start, end: boundary });
+		start = match.index! + match[0].length;
+	}
+	lines.push({ start, end: text.length });
+	const ranges: LiteralRange[] = [];
+	const protect = (from: number, to: number, complete: boolean) => {
+		const fenceStart = from + /^ {0,3}/.exec(text.slice(from, from + 3))![0].length;
+		// Preserve enclosing native literals, including a native opener at this
+		// same offset. Backticks INSIDE the virtual fence are code, not
+		// independent inline ranges that could expose its body to repair.
+		if (!native.some(literal => literal.start <= fenceStart && literal.end > from &&
+			(literal.start < from || literal.end > to))) {
+			ranges.push({ start: from, end: to, ...(complete ? { escapedFence: true as const } : {}) });
+			if (native.some(literal => literal.start >= from && literal.start < to && literal.end > to)) {
+				// An internal backtick may have paired with a suffix backtick.
+				// Re-read that independent suffix with the SAME grammar and map
+				// its source offsets back, before scanning any later fences.
+				native = [...native.filter(literal => literal.start < from), ...nativeLiteralRanges(text.slice(to), to)];
+			}
+		}
+	};
+	let opening: { start: number; fence: string } | undefined;
+	for (const line of lines) {
+		const value = text.slice(line.start, line.end);
+		if (!opening) {
+			const match = /^[ ]{0,3}(`{3,}|~{3,})(.*)$/.exec(value);
+			if (!match || (match[1]![0] === "`" && match[2]!.includes("`"))) continue;
+			// Never enter an outer native fence or inline literal example. An
+			// inline-code range beginning HERE may be the escaped fence itself.
+			if (native.some(range => range.start < line.start && range.end > line.start)) continue;
+			opening = { start: line.start, fence: match[1]! };
+			continue;
+		}
+		const close = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(value)?.[1];
+		if (!close || close[0] !== opening.fence[0] || close.length < opening.fence.length) continue;
+		protect(opening.start, line.end, true);
+		opening = undefined;
+	}
+	// An unfinished fence protects the remainder just like an unfinished
+	// native Markdown fence.
+	if (opening) protect(opening.start, text.length, false);
+	return { fences: ranges, native };
+}
+
 /** Use the rendering stack's actual CommonMark+math grammar for literal
- * ranges, including nested quotes/lists and implicit container endings.
- * Keep source offsets: never serialize the AST back into Markdown. */
-function literalRanges(text: string): Array<{ start: number; end: number }> {
+ *  ranges, including nested quotes/lists and implicit container endings.
+ *  Keep source offsets: never serialize the AST back into Markdown. */
+function nativeLiteralRanges(text: string, offset = 0): LiteralRange[] {
 	const pending: MarkdownNode[] = [fromMarkdown(text, { extensions: [math({ singleDollarTextMath: true })], mdastExtensions: [mathFromMarkdown()] })];
-	const ranges: Array<{ start: number; end: number }> = [];
+	const ranges: LiteralRange[] = [];
 	while (pending.length) {
 		const node = pending.pop()!;
 		if (node.type === "code" || node.type === "inlineCode") {
 			const start = node.position?.start.offset, end = node.position?.end.offset;
-			if (start !== undefined && end !== undefined) ranges.push({ start, end });
+			if (start !== undefined && end !== undefined) ranges.push({ start: start + offset, end: end + offset });
 		} else if (node.children) pending.push(...node.children);
 	}
-	return ranges.sort((a, b) => a.start - b.start);
+	return ranges;
+}
+
+function literalRanges(text: string): LiteralRange[] {
+	const { fences, native } = escapedFenceRanges(text, nativeLiteralRanges(text));
+	// Native inline ranges/openers starting INSIDE a virtual code section
+	// cannot extend beyond its close and swallow following prose either.
+	return [...native.filter(range => !fences.some(fence => fence.start <= range.start && range.start < fence.end)), ...fences]
+		.sort((a, b) => a.start - b.start);
 }
 
 /** Mirrors the app's native dollar-run and legacy-delimiter conventions,
@@ -37,14 +107,14 @@ export function readContentSpans(text: string): ContentSpan[] {
 	const spans: ContentSpan[] = [];
 	const literals = literalRanges(text);
 	let literal = 0, i = 0, plain = 0;
-	const opaque = (end: number) => {
+	const opaque = ({ end, escapedFence }: LiteralRange) => {
 		if (plain < i) spans.push({ kind: "prose", raw: text.slice(plain, i) });
-		spans.push({ kind: "code", raw: text.slice(i, end) }); i = plain = end;
+		spans.push({ kind: "code", raw: text.slice(i, end), ...(escapedFence ? { escapedFence: true as const } : {}) }); i = plain = end;
 	};
 	while (i < text.length) {
 		while (literal < literals.length && literals[literal]!.end <= i) literal++;
 		const barrier = literals[literal]?.start ?? Infinity;
-		if (i >= barrier) { opaque(literals[literal]!.end); continue; }
+		if (i >= barrier) { opaque(literals[literal]!); continue; }
 		let open = "", close = "", display = false, after = -1, at = -1;
 		if (text[i] === "\\" && !escaped(text, i) && ["(", "["].includes(text[i + 1] ?? "")) {
 			open = text.slice(i, i + 2); close = open === "\\(" ? "\\)" : "\\]"; display = open === "\\[";
@@ -194,14 +264,35 @@ function decodeJsonToolText(text: string): string | null {
 }
 
 /** A fenced code block whose line breaks are still literal `\n` escapes —
- * a JSON string that was never decoded — parses on the raw single line as
- * ONE inline-code span, so ordinary recovery (which protects code) leaves
- * the escapes on screen as plain text. When the span is exactly a fence
- * pair, decode its separators and line breaks. Backslash runs follow one
- * JSON layer's pairing: `\\n` (two slashes) stays a literal C `\n`; only an
- * odd run is a document newline. Anything that is not a fence pair returns
- * null and is left untouched. */
-function decodeEscapedCodeFence(raw: string): string | null {
+ *  a JSON string that was never decoded — parses on the raw single line as
+ *  ONE inline-code span, so ordinary recovery (which protects code) leaves
+ *  the escapes on screen as plain text. One local encoding layer decodes
+ *  ONLY a complete standalone fence, and the result must parse as exactly
+ *  one CommonMark code node (no early close, no extra blocks, no invalid
+ *  info string). Structural validity is evidence, NOT proof of the author's
+ *  intent. Ported from upstream 0.6.1 (joneskim's PR #67 idea, display-only). */
+function decodeEscapedFenceStrict(raw: string): string | null {
+	if (/[\r\n]/.test(raw)) return null; // mixed physical/encoded layout
+	let decoded: string;
+	try { decoded = JSON.parse(`"${raw}"`) as string; } catch { return null; }
+	const lines = decoded.split(/\r?\n/);
+	if (lines.length < 2) return null;
+	const open = /^[ ]{0,3}(`{3,}|~{3,})/.exec(lines[0]!)?.[1];
+	const close = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(lines.at(-1)!)?.[1];
+	if (!open || !close || close[0] !== open[0] || close.length < open.length) return null;
+	// Use the actual CommonMark grammar to reject early closes, extra blocks
+	// and invalid info strings. Keep decoded source, never AST serialization.
+	const tree = fromMarkdown(decoded);
+	return tree.children.length === 1 && tree.children[0]?.type === "code" ? decoded : null;
+}
+
+/** Quote-tolerant fallback (this repo's original fix): a real tool payload
+ *  often carries UNESCAPED quotes inside the fence body (`printf("%d")`),
+ *  which JSON.parse refuses, so the strict layer declines. This layer only
+ *  accepts an exact fence pair, and applies one JSON layer's backslash
+ *  pairing: `\\n` (two slashes) stays a literal C `\n`; only an odd run
+ *  becomes a newline. */
+function decodeEscapedFenceLoose(raw: string): string | null {
 	const match = /^([ \t]{0,3})(`{3,}|~{3,})([^\n`\\]*)(?:\\r\\n|\\n)([\s\S]*?)(?:\\r\\n|\\n)([ \t]{0,3}(?:`{3,}|~{3,}))[ \t]*$/.exec(raw);
 	if (!match) return null;
 	const [, indent = "", openFence, lang = "", body, closeFence] = match;
@@ -215,6 +306,10 @@ function decodeEscapedCodeFence(raw: string): string | null {
 		return literal + (char === "r" ? "\r" : "\n");
 	});
 	return `${indent}${openFence}${lang}\n${unescape(body)}\n${closeFence}`;
+}
+
+function decodeEscapedCodeFence(raw: string): string | null {
+	return decodeEscapedFenceStrict(raw) ?? decodeEscapedFenceLoose(raw);
 }
 
 /** Document escapes are not arbitrary string decoding. Complete known TeX
@@ -233,7 +328,12 @@ export function recoverDocumentLayout(text: string): string {
 	const knownN = (name: string) => declared.has(name) || knownTexCommand(name);
 	const tokens = [...candidates.matchAll(/(\\+)(n[A-Za-z]*)/g)];
 	const evidence = tokens.filter(m => m[1]!.length % 2 === 1 && !knownN(m[2]!));
-	const hasEscapedFence = spans.some(span => span.kind === "code" && decodeEscapedCodeFence(span.raw) !== null);
+	const recoveredFences = new Map(spans.flatMap(span => {
+		if (span.kind !== "code" || !span.escapedFence) return [];
+		const decoded = decodeEscapedCodeFence(span.raw);
+		return decoded === null ? [] : [[span, decoded] as const];
+	}));
+	const hasEscapedFence = recoveredFences.size > 0;
 	const structural = hasEscapedFence || evidence.length >= 2 || candidates.includes("\\n\\n") || (evidence.length > 0 &&
 		[...candidates.matchAll(/(\\+)([A-Za-z]+)/g)].some(m => m[1]!.length % 2 === 0 && knownTexCommand(m[2]!)));
 	if (!structural) return text;
@@ -248,7 +348,7 @@ export function recoverDocumentLayout(text: string): string {
 		body: span.kind === "math"
 			? outsideTexComments(span.body, decode)
 			: span.kind === "code"
-				? (decodeEscapedCodeFence(span.raw) ?? span.raw)
+				? (recoveredFences.get(span) ?? span.raw)
 				: decode(span.raw),
 	}));
 	let out = "";
