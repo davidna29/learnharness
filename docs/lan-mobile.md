@@ -36,6 +36,21 @@ http://127.0.0.1:3100 --secure`. Then `https://learnharness.test` and the
 phone URLs share one production server and one `data/` root. Never run two
 Next servers against the same data root.
 
+## Menyalakan server dengan satu klik
+
+Setelah Mac restart, proxy Herd tetap ada tetapi backend `:3100` mati —
+`https://learnharness.test` akan menjawab **502** sampai servernya hidup.
+Itu bukan proxy yang rusak.
+
+- **Double-click `scripts/lan-start.command`** (Finder), atau simpan di
+  Dock. Launcher mencari Node meski PATH Finder minimal, mem-build hanya
+  bila `.next/BUILD_ID` belum ada, lalu menjalankan runner di jendela
+  Terminal supaya URL-nya terlihat. Tutup jendela / Ctrl+C = server mati.
+- Kalau server **sudah** hidup, launcher menolak dan hanya menampilkan
+  port + PID. Ini disengaja: dua server tidak boleh berbagi `data/`.
+- Proxy Herd tidak akan pernah muncul di jendela *Applications* — itu
+  daftar site PHP. Keberadaannya dicek dengan `herd proxies`.
+
 `.env.local` is gitignored. Changing `LH_ACCESS_PASSWORD` logs every device
 out; restart the runner after editing it. `npm run lan -- --regen-cert`
 creates a new certificate after an IP change.
